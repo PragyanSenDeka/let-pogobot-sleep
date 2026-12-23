@@ -141,7 +141,7 @@ h1{font-size:clamp(2.6rem,5.8vw,4.6rem);line-height:.98;margin:0;font-weight:700
       <div id="pogoSpot" aria-hidden="true"></div>
       <ul class="how">
         <li>Start typing a part's name to lock onto it. Finish the name to sort it back into the kit box.</li>
-        <li>Skip capitals and hyphens: <kbd>HC-SR04</kbd> is typed <kbd>hcsr04</kbd>.</li>
+        <li>Capitals, hyphens and symbols are optional: <kbd>HC-SR04</kbd> works as <kbd>hcsr04</kbd>, and <kbd>220Ω resistor</kbd> as <kbd>220 resistor</kbd>.</li>
         <li>Locked onto the wrong one? Press <kbd>Esc</kbd> to let go, or <kbd>Backspace</kbd> on a phone.</li>
         <li>When a tool floats past (super glue, tape, wire stripper or multimeter), type its name to use it.</li>
         <li>PogoBot has 3 snoozes. Each part that reaches him uses one, and the third wakes him up.</li>
@@ -286,16 +286,33 @@ function pickLine(list, avoid) {
   for (let i = 0; i < 30; i++) { const l = pick(list), t = typedOf(l); if (!avoid.has(t[0]) && !recentWords.includes(t)) { rememberWord(t); return l; } }
   return pick(list);
 }
+// Every name a part can come with. The first one is its main name, used on its card and in recall waves.
+function namesOf(T) { return T.names || [{ disp: T.label, job: T.job }]; }
+function canSpawn(type, avoid) {
+  if (type === 'jumper') return true;
+  return namesOf(TYPES[type]).some(n => !avoid.has(typedOf(n.disp)[0]));
+}
 function nameFor(type, avoid) {
   const T = TYPES[type];
   if (type === 'jumper') {
     const usePin = G.wave >= 4 || (G.wave >= 2 && Math.random() < 0.5);
-    if (usePin) { const ok = PINS.filter(p => !avoid.has(typedOf(p[0])[0])); if (ok.length) { const p = pick(ok); return { disp: p[0], job: p[1] }; } }
+    if (usePin) {
+      let ok = PINS.filter(p => !avoid.has(typedOf(p[0])[0]));
+      const fresh = ok.filter(p => !recentWords.includes(typedOf(p[0])));
+      if (fresh.length) ok = fresh;
+      if (ok.length) { const p = pick(ok); rememberWord(typedOf(p[0])); return { disp: p[0], job: p[1] }; }
+    }
     return { disp: pickLetter(avoid).toUpperCase(), job: 'jumper wire' };
   }
   if (type === 'esp32') return { disp: pickLine(CODE_LINES, avoid), job: T.job };
   if (type === 'car') return { disp: pickLine(CAR_LINES, avoid), job: T.job };
-  return { disp: T.label, job: T.job };
+  // a variant whose first letter is free, preferring one that hasn't come up lately
+  let ok = namesOf(T).filter(n => !avoid.has(typedOf(n.disp)[0]));
+  if (!ok.length) ok = namesOf(T);
+  const fresh = ok.filter(n => !recentWords.includes(typedOf(n.disp)));
+  const n = pick(fresh.length ? fresh : ok);
+  rememberWord(typedOf(n.disp));
+  return n;
 }
 
 /* ---------------- lines ---------------- */
@@ -591,14 +608,18 @@ function drawCap(x, y, sway) {
 // fact: shown the first time a part is sorted in a run. line: shown on its "New part" card.
 // UNLOCK: the first wave it can appear in. Parts marked recall: true can turn up from wave 8
 // showing only their job, so students have to remember the part number.
-const UNLOCK = { jumper: 1, led: 1, button: 2, buzzer: 2, resistor: 3, ir: 3, sg90: 3, hcsr04: 4, bulb: 4, diode: 4, esp32: 5,
-  capacitor: 6, relay: 6, max7219: 6, l298n: 7, pir: 7, mosfet: 7, car: 10, motor: 99 };
-const ORDER = ['jumper', 'led', 'button', 'buzzer', 'resistor', 'ir', 'sg90', 'hcsr04', 'bulb', 'diode', 'esp32', 'capacitor', 'relay',
-  'max7219', 'l298n', 'motor', 'pir', 'mosfet', 'car'];
+// Three new parts a wave, so every wave has something to learn and early waves don't repeat one part.
+const UNLOCK = { jumper: 1, led: 1, battery: 1, button: 2, buzzer: 2, ldr: 2, resistor: 3, ir: 3, sg90: 3, hcsr04: 4, pot: 4, joystick: 4,
+  esp32: 5, breadboard: 5, dht11: 5, bulb: 6, diode: 6, timer555: 6, capacitor: 7, relay: 7, max7219: 7, lcd: 8, mpu6050: 8, hc05: 8,
+  l298n: 9, pir: 9, mosfet: 9, car: 10, motor: 99 };
+const ORDER = ['jumper', 'led', 'battery', 'button', 'buzzer', 'ldr', 'resistor', 'ir', 'sg90', 'hcsr04', 'pot', 'joystick', 'esp32',
+  'breadboard', 'dht11', 'bulb', 'diode', 'timer555', 'capacitor', 'relay', 'max7219', 'lcd', 'mpu6050', 'hc05', 'l298n', 'motor', 'pir',
+  'mosfet', 'car'];
 const BOSSES = ['esp32', 'car'];
 // The kit collection: every part a student can identify (the robot car is built from these, so it isn't one)
-const PART_IDS = ['jumper', 'led', 'button', 'buzzer', 'resistor', 'ir', 'sg90', 'hcsr04', 'bulb', 'diode', 'capacitor', 'relay', 'max7219',
-  'l298n', 'motor', 'pir', 'mosfet', 'esp32'];
+const PART_IDS = ['jumper', 'led', 'battery', 'button', 'buzzer', 'ldr', 'resistor', 'ir', 'sg90', 'hcsr04', 'pot', 'joystick', 'breadboard',
+  'dht11', 'bulb', 'diode', 'timer555', 'capacitor', 'relay', 'max7219', 'lcd', 'mpu6050', 'hc05', 'l298n', 'motor', 'pir', 'mosfet', 'esp32'];
+const BAND = { black: '#1E1E24', brown: '#8B5A2B', red: '#D7263D' };
 function bossFor(n) { return n % 10 === 0 ? 'car' : 'esp32'; }
 const PCB_BLUE = '#2E6BD9', METAL = '#C9CED8', LEAD = '#B8C0CF', DARK = '#2A2833';
 
@@ -694,7 +715,9 @@ const TYPES = {
   },
   led: {
     label: 'LED', job: 'light-emitting diode', size: 19, travel: 14, weight: 3, upright: true, recall: true, cols: ['#FF4D5E', '#4C8DFF'],
-    line: 'Blinks, and its name hides while it\'s off.',
+    names: [{ disp: 'LED', job: 'light-emitting diode' }, { disp: 'Red LED', job: 'drops about 2 V', col: '#FF4D5E' },
+      { disp: 'Blue LED', job: 'drops about 3 V', col: '#4C8DFF' }],
+    line: 'Red or blue. Blinks, and its name hides while it\'s off.',
     fact: 'LED: the longer leg is + (the anode). Always put a resistor in series, or it can burn out.',
     quips: ['Blink blink.', 'Where\'s my resistor?', 'Too bright?'], deathQuips: ['Lights out.'],
     move(b) { const { ux, uy } = toC(b); b.vx = ux * b.sp + Math.sin(1.7 * b.t + b.phase) * b.sp * 0.6; b.vy = uy * b.sp + Math.cos(1.3 * b.t + b.phase) * b.sp * 0.6; b.lit = ((b.t + b.phase) % 2.6) < 1.5; },
@@ -710,7 +733,7 @@ const TYPES = {
     }
   },
   button: {
-    label: 'Button', job: 'push button', size: 19, travel: 13, weight: 2.5, upright: true, cols: ['#FFC46B', '#FF5C8A', '#7FE3C8', '#F4F7FF'],
+    label: 'Button', job: 'push button', names: [{ disp: 'Button', job: 'push button' }, { disp: 'Push button', job: 'connects while pressed' }], size: 19, travel: 13, weight: 2.5, upright: true, cols: ['#FFC46B', '#FF5C8A', '#7FE3C8', '#F4F7FF'],
     line: 'Springs forward in hops.',
     fact: 'Push button: it only connects while it\'s pressed. Use INPUT_PULLUP so the pin doesn\'t float when you let go.',
     quips: ['Press me!', 'Boing!', 'Debounce this.'],
@@ -749,7 +772,12 @@ const TYPES = {
   },
   resistor: {
     label: 'Resistor', job: 'limits current', size: 20, travel: 16, weight: 2.5, flip: true,
-    line: 'Slow and steady. It resists.',
+    names: [{ disp: 'Resistor', job: 'limits current' },
+      { disp: '220Ω resistor', job: 'bands: red, red, brown', bands: [BAND.red, BAND.red, BAND.brown] },
+      { disp: '1kΩ resistor', job: 'bands: brown, black, red', bands: [BAND.brown, BAND.black, BAND.red] },
+      { disp: '2kΩ resistor', job: 'bands: red, black, red', bands: [BAND.red, BAND.black, BAND.red] },
+      { disp: '22Ω resistor', job: 'bands: red, red, black', bands: [BAND.red, BAND.red, BAND.black] }],
+    line: 'Comes in 22 Ω, 220 Ω, 1 kΩ and 2 kΩ. Read its colour bands. Slow and steady.',
     fact: 'Resistor: the colour bands give its value. Red, red, brown means 220 Ω, a common value for LEDs.',
     quips: ['Resistance is not futile.', 'Red, red, brown.', 'Slow and steady.'],
     move: MOVES.straight,
@@ -763,7 +791,8 @@ const TYPES = {
       const body = () => { ctx.beginPath(); ctx.ellipse(-r * 0.68, 0, r * 0.32, r * 0.42, 0, Math.PI * 0.5, Math.PI * 1.5); ctx.lineTo(r * 0.68, -r * 0.42); ctx.ellipse(r * 0.68, 0, r * 0.32, r * 0.42, 0, -Math.PI * 0.5, Math.PI * 0.5); ctx.closePath(); };
       body(); ctx.fillStyle = '#E9D3A6'; ctx.fill();
       ctx.save(); body(); ctx.clip();
-      for (const [x, c] of [[-r * 0.66, '#D7263D'], [-r * 0.4, '#D7263D'], [-r * 0.14, '#8B5A2B'], [r * 0.7, '#D4AF37']]) { ctx.fillStyle = c; ctx.fillRect(x - r * 0.07, -r * 0.5, r * 0.14, r); }
+      const bd = b.bands || [BAND.red, BAND.red, BAND.brown];
+      for (const [x, c] of [[-r * 0.66, bd[0]], [-r * 0.4, bd[1]], [-r * 0.14, bd[2]], [r * 0.7, '#D4AF37']]) { ctx.fillStyle = c; ctx.fillRect(x - r * 0.07, -r * 0.5, r * 0.14, r); }
       ctx.restore();
       body(); ctx.lineWidth = lw; ctx.strokeStyle = C.ink; ctx.stroke();
       eye(r * 0.14, -r * 0.08, r * 0.14, look, lw * 0.5); eye(r * 0.4, -r * 0.08, r * 0.14, look, lw * 0.5);
@@ -790,7 +819,7 @@ const TYPES = {
     }
   },
   sg90: {
-    label: 'SG90', job: 'micro servo motor', size: 21, travel: 13, weight: 2, recall: true,
+    label: 'SG90', job: 'micro servo motor', names: [{ disp: 'SG90', job: 'micro servo motor' }, { disp: 'Servo', job: 'SG90, turns to an angle' }], size: 21, travel: 13, weight: 2, recall: true,
     line: 'Sweeps from side to side as it comes, like a servo turning to an angle.',
     fact: 'SG90: a 9 g micro servo. A PWM signal tells it which angle to turn to, from 0° to about 180°.',
     quips: ['0°… 90°… 180°!', 'Sweeeep.', 'Give me PWM.'],
@@ -813,7 +842,7 @@ const TYPES = {
     }
   },
   hcsr04: {
-    label: 'HC-SR04', job: 'distance sensor', size: 21, travel: 13, weight: 2, upright: true, recall: true,
+    label: 'HC-SR04', job: 'distance sensor', names: [{ disp: 'HC-SR04', job: 'distance sensor' }, { disp: 'Ultrasonic sensor', job: 'HC-SR04, measures distance' }], size: 21, travel: 13, weight: 2, upright: true, recall: true,
     line: 'Ultrasonic distance sensor. Pings, then jumps the distance it measured.',
     fact: 'HC-SR04: it sends an ultrasonic ping and times the echo to measure distances from about 2 cm to 4 m.',
     quips: ['Ping!', 'Measuring…', 'You\'re 42 cm away.'],
@@ -863,8 +892,8 @@ const TYPES = {
     }
   },
   diode: {
-    label: '1N4007', job: 'one-way diode', size: 19, travel: 15, weight: 1.8, flip: true, recall: true, unpushable: true,
-    line: 'One-way diode. When PogoBot startles awake, it can\'t be pushed back.',
+    label: '1N4007', job: 'one-way diode', names: [{ disp: '1N4007', job: 'one-way diode' }, { disp: '1N5822', job: 'Schottky diode, low voltage drop' }], size: 19, travel: 15, weight: 1.8, flip: true, recall: true, unpushable: true,
+    line: '1N4007 or the 1N5822 Schottky. Lets current one way only, so it can\'t be pushed back.',
     fact: '1N4007: a diode lets current flow one way only. The grey band marks the cathode, the negative side.',
     quips: ['One way only.', 'No going back.', 'Forward bias!'], deathQuips: ['Reverse biased!'],
     move: MOVES.straight,
@@ -881,8 +910,9 @@ const TYPES = {
     }
   },
   capacitor: {
-    label: 'Capacitor', job: 'stores charge', size: 20, travel: 13, weight: 1.8, upright: true,
-    line: 'Creeps along while it charges, then discharges in a dash.',
+    label: 'Capacitor', job: 'stores charge', names: [{ disp: 'Capacitor', job: 'stores charge' }, { disp: '100uF capacitor', job: 'electrolytic, rated 50 V' },
+      { disp: '220uF capacitor', job: 'electrolytic, rated 50 V' }, { disp: '330uF capacitor', job: 'electrolytic, rated 50 V' }], size: 20, travel: 13, weight: 1.8, upright: true,
+    line: '100, 220 or 330 µF (typed uF). Creeps along while it charges, then dashes.',
     fact: 'Electrolytic capacitor: it has a + and a − leg. The stripe down its side marks the negative leg, so don\'t fit it backwards.',
     quips: ['Charging…', 'Almost full…', 'Discharge!'],
     init(b) { b.st = 'charge'; b.timer = rand(1.0, 1.6); b.charge = 0; },
@@ -908,7 +938,7 @@ const TYPES = {
     }
   },
   relay: {
-    label: 'Relay', job: 'switch worked by a coil', size: 21, travel: 14, weight: 1.8, upright: true,
+    label: 'Relay', job: 'switch worked by a coil', names: [{ disp: 'Relay', job: 'switch worked by a coil' }, { disp: 'Relay module', job: '4 coil-driven switches' }], size: 21, travel: 14, weight: 1.8, upright: true,
     line: 'Coil-driven switch. Clicks from lane to lane.',
     fact: 'Relay: a small current through its coil flips a switch that can turn a much bigger load on and off, like a lamp or a pump.',
     quips: ['Click!', 'Clack!', 'Switching lanes.'],
@@ -954,7 +984,7 @@ const TYPES = {
     }
   },
   l298n: {
-    label: 'L298N', job: 'dual motor driver', size: 24, travel: 18, weight: 1.2, upright: true, recall: true,
+    label: 'L298N', job: 'dual motor driver', names: [{ disp: 'L298N', job: 'dual motor driver' }, { disp: 'Motor driver', job: 'L298N, runs two DC motors' }], size: 24, travel: 18, weight: 1.2, upright: true, recall: true,
     line: 'Dual motor driver. Sort it and the two DC motors it drives jump out.',
     fact: 'L298N: a dual H-bridge that runs two DC motors forwards or backwards, at up to about 2 A each. Its big heatsink is there because it gets hot.',
     quips: ['Getting hot in here.', 'Two motors, one me.', 'H-bridge coming through.'], deathQuips: ['Motors, take over!'],
@@ -971,7 +1001,7 @@ const TYPES = {
     }
   },
   motor: {
-    label: 'Motor', title: 'DC gear motor', job: 'DC gear motor', size: 17, travel: 10, weight: 0,
+    label: 'Motor', title: 'DC gear motor', job: 'DC gear motor', names: [{ disp: 'Motor', job: 'DC gear motor' }, { disp: 'Gear motor', job: '12 V, 150 rpm' }], size: 17, travel: 10, weight: 0,
     line: 'Dashes, stops, dashes.',
     fact: 'DC gear motor: the gearbox trades speed for turning force (torque). Swap its two wires and it spins the other way.',
     quips: ['Vroom!', 'Spinning up!', 'Wrong polarity!'],
@@ -989,7 +1019,7 @@ const TYPES = {
     }
   },
   pir: {
-    label: 'PIR sensor', job: 'motion sensor', size: 21, travel: 11, weight: 1.2, upright: true, recall: true,
+    label: 'PIR sensor', job: 'motion sensor', names: [{ disp: 'PIR sensor', job: 'motion sensor' }, { disp: 'HC-SR501', job: 'PIR motion sensor' }], size: 21, travel: 11, weight: 1.2, upright: true, recall: true,
     line: 'Motion sensor. Freezes while you type, and sneaks closer when you stop.',
     fact: 'PIR sensor (HC-SR501): it notices changes in the infrared given off by warm bodies, so it can tell when a person moves nearby.',
     quips: ['I saw that.', 'Don\'t move…', 'Motion detected!'],
@@ -1010,7 +1040,7 @@ const TYPES = {
     }
   },
   mosfet: {
-    label: 'IRFZ44N', job: 'MOSFET power switch', size: 20, travel: 12, weight: 1.5, upright: true, recall: true,
+    label: 'IRFZ44N', job: 'MOSFET power switch', names: [{ disp: 'IRFZ44N', job: 'MOSFET power switch' }, { disp: 'MOSFET', job: 'IRFZ44N, switches big loads' }], size: 20, travel: 12, weight: 1.5, upright: true, recall: true,
     line: 'MOSFET power switch. Moves in quick on-off pulses, like a PWM signal.',
     fact: 'IRFZ44N: an N-channel MOSFET. A voltage on its gate pin switches big loads like motors and LED strips on and off.',
     quips: ['On. Off. On.', 'Gate high!', 'PWM mode.'],
@@ -1027,6 +1057,226 @@ const TYPES = {
       rrect(-r * 0.62, -r * 0.6, r * 1.24, r * 1.06, r * 0.1); fillStroke('#26242F', lw);
       if (b.on !== false) { ctx.fillStyle = 'rgba(127,227,200,.9)'; circ(r * 0.4, r * 0.28, r * 0.07); ctx.fill(); }
       eye(-r * 0.2, -r * 0.18, r * 0.16, look, lw * 0.5); eye(r * 0.2, -r * 0.18, r * 0.16, look, lw * 0.5);
+    }
+  },
+  battery: {
+    label: 'Battery', job: '3.7 V li-ion cell', size: 18, travel: 14, weight: 2.5, flip: true,
+    names: [{ disp: 'Battery', job: '3.7 V li-ion cell' }, { disp: 'CR2032', job: '3 V coin cell', coin: true }],
+    line: 'A 3.7 V li-ion cell or a CR2032 coin cell. Watch for the + side.',
+    fact: 'Battery: a li-ion cell gives about 3.7 V, and 4.2 V when fully charged. The kit\'s three-cell holder puts three in series for about 11 V.',
+    quips: ['Fully charged!', 'Positive vibes only.', 'Don\'t short me!'],
+    move(b) { const { ux, uy } = toC(b); const m = 1 + 0.25 * Math.sin(b.t * 5 + b.phase); b.vx = ux * b.sp * m; b.vy = uy * b.sp * m; },
+    draw(b, r, lw, look) {
+      ctx.translate(0, Math.abs(Math.sin((b.t || 0) * 5)) * -r * 0.08);
+      if (b.coin) {   // CR2032 coin cell, + face up
+        circ(0, r * 0.08, r * 0.8); fillStroke('#9AA1B0', lw);
+        circ(0, 0, r * 0.8); fillStroke(METAL, lw);
+        ctx.strokeStyle = 'rgba(43,33,70,.25)'; ctx.lineWidth = lw * 0.6; circ(0, 0, r * 0.62); ctx.stroke();
+        ctx.fillStyle = C.ink; ctx.font = font(700, r * 0.36); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', r * 0.42, -r * 0.38);
+        ctx.font = font(600, r * 0.2); ctx.fillText('CR2032', 0, r * 0.42);
+        eye(-r * 0.2, -r * 0.08, r * 0.15, look, lw * 0.5); eye(r * 0.12, -r * 0.08, r * 0.15, look, lw * 0.5);
+        return;
+      }
+      rrect(r * 0.98, -r * 0.2, r * 0.2, r * 0.4, r * 0.06); fillStroke(METAL, lw * 0.8);
+      rrect(-r * 1.1, -r * 0.5, r * 2.1, r * 1.0, r * 0.28); fillStroke('#2F6FD6', lw);
+      ctx.save(); rrect(-r * 1.1, -r * 0.5, r * 2.1, r * 1.0, r * 0.28); ctx.clip();
+      ctx.fillStyle = '#E3E7EF'; ctx.fillRect(r * 0.68, -r * 0.6, r * 0.34, r * 1.2);
+      ctx.fillStyle = '#FFC46B'; ctx.fillRect(-r * 0.25, -r * 0.6, r * 0.12, r * 1.2);
+      ctx.restore();
+      rrect(-r * 1.1, -r * 0.5, r * 2.1, r * 1.0, r * 0.28); ctx.lineWidth = lw; ctx.strokeStyle = C.ink; ctx.stroke();
+      ctx.fillStyle = C.ink; ctx.font = font(700, r * 0.42); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', r * 0.85, r * 0.02);
+      eye(-r * 0.72, -r * 0.05, r * 0.15, look, lw * 0.5); eye(-r * 0.45, -r * 0.05, r * 0.15, look, lw * 0.5);
+    }
+  },
+  ldr: {
+    label: 'LDR', job: 'light sensor', size: 17, travel: 13, weight: 2, upright: true, recall: true,
+    names: [{ disp: 'LDR', job: 'light sensor' }, { disp: 'Photoresistor', job: 'LDR, senses light' }],
+    line: 'Light sensor. Drawn to PogoBot\'s lamp, it speeds up as it gets closer.',
+    fact: 'LDR: its resistance drops as the light gets brighter. Put it in a voltage divider with a fixed resistor and analogRead can measure the light.',
+    quips: ['Ooh, a light!', 'So bright…', 'Lights on, resistance down.'],
+    move(b) {
+      const { ux, uy, d } = toC(b); if (!b.d0) b.d0 = d;
+      const f = clamp(1 - d / b.d0, 0, 1), s = b.sp * (0.6 + f); b.vx = ux * s; b.vy = uy * s; b.glow = f;
+    },
+    draw(b, r, lw, look) {
+      if (b.glow) { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.8); g.addColorStop(0, `rgba(255,196,107,${0.45 * b.glow})`); g.addColorStop(1, 'rgba(255,196,107,0)'); ctx.fillStyle = g; circ(0, 0, r * 1.8); ctx.fill(); }
+      legs2(-r * 0.25, r * 0.25, r * 0.45, r * 0.7, r, lw, b.t);
+      circ(0, 0, r * 0.68); fillStroke('#F2E2BE', lw);
+      ctx.strokeStyle = '#D9622B'; ctx.lineWidth = lw * 1.1; ctx.lineJoin = 'round'; ctx.beginPath();
+      for (let i = 0; i < 5; i++) { const y = -r * 0.42 + i * r * 0.21, x0 = i % 2 ? r * 0.42 : -r * 0.42; if (i) ctx.lineTo(x0, y); else ctx.moveTo(x0, y); ctx.lineTo(-x0, y); }
+      ctx.stroke();
+      eye(-r * 0.22, -r * 0.02, r * 0.17, look, lw * 0.5); eye(r * 0.22, -r * 0.02, r * 0.17, look, lw * 0.5);
+    }
+  },
+  pot: {
+    label: 'Potentiometer', title: 'Potentiometer', job: 'variable resistor', size: 19, travel: 13, weight: 2, upright: true, recall: true,
+    names: [{ disp: 'Potentiometer', job: 'variable resistor' }, { disp: '10k pot', job: '10 kΩ knob' }],
+    line: 'Variable resistor. Turns its knob to speed up and slow down.',
+    fact: 'Potentiometer: a resistor with a sliding contact. Turning the knob changes the voltage on its middle pin, which analogRead can measure.',
+    quips: ['Turn me up!', 'Dialling it in.', 'Ten k of attitude.'],
+    move(b) { const { ux, uy } = toC(b); b.knob = Math.sin(b.t * 1.4 + b.phase); const m = 0.45 + 0.55 * (b.knob + 1); b.vx = ux * b.sp * m; b.vy = uy * b.sp * m; },
+    draw(b, r, lw, look) {
+      const w = Math.sin((b.t || 0) * 12) * r * 0.12;
+      ctx.lineCap = 'round';
+      for (const x of [-r * 0.4, 0, r * 0.4]) { ctx.strokeStyle = C.ink; ctx.lineWidth = lw * 2.2; line(x, r * 0.5, x + w, r * 1.0); ctx.strokeStyle = LEAD; ctx.lineWidth = lw * 1.1; line(x, r * 0.5, x + w, r * 1.0); }
+      rrect(-r * 0.8, -r * 0.55, r * 1.6, r * 1.15, r * 0.22); fillStroke('#4A4F5E', lw);
+      const a = (b.knob == null ? 0.5 : b.knob) * 2.2;
+      circ(0, -r * 0.55, r * 0.5); fillStroke('#C9CED8', lw);
+      ctx.strokeStyle = '#8C93A3'; ctx.lineWidth = lw * 0.6;
+      for (let i = 0; i < 12; i++) { const t = a + i * TAU / 12; line(Math.cos(t) * r * 0.4, -r * 0.55 + Math.sin(t) * r * 0.4, Math.cos(t) * r * 0.5, -r * 0.55 + Math.sin(t) * r * 0.5); }
+      ctx.strokeStyle = C.ink; ctx.lineWidth = lw * 1.2; line(0, -r * 0.55, Math.cos(a - Math.PI / 2) * r * 0.36, -r * 0.55 + Math.sin(a - Math.PI / 2) * r * 0.36);
+      eye(-r * 0.3, r * 0.2, r * 0.15, look, lw * 0.5); eye(r * 0.3, r * 0.2, r * 0.15, look, lw * 0.5);
+    }
+  },
+  joystick: {
+    label: 'Joystick', job: 'two-axis input', size: 20, travel: 13, weight: 2, upright: true,
+    line: 'Two-axis input. Moves in straight steps, like someone pushing the stick.',
+    fact: 'Joystick: inside are two potentiometers, one for left-right and one for up-down, plus a push button when you press the stick in.',
+    quips: ['Up, up, left!', 'Press me in!', 'Full tilt!'],
+    init(b) { b.timer = 0; b.dir = 0; },
+    move(b, dt) {
+      b.timer -= dt;
+      if (b.timer <= 0) {
+        const { ux, uy } = toC(b), step = Math.PI / 4;
+        b.dir = Math.round(Math.atan2(uy, ux) / step) * step + (Math.random() < 0.3 ? pick([-1, 1]) * step : 0);
+        b.timer = rand(0.45, 0.8);
+      }
+      b.vx = Math.cos(b.dir) * b.sp * 1.25; b.vy = Math.sin(b.dir) * b.sp * 1.25;
+    },
+    draw(b, r, lw, look) {
+      pinRow(-r * 1.0, 0, 5, r * 0.28, r * 0.13, true);
+      rrect(-r * 0.92, -r * 0.92, r * 1.84, r * 1.84, r * 0.14); fillStroke('#2B2F3D', lw);
+      circ(0, 0, r * 0.66); fillStroke('#5A5E70', lw * 0.8);
+      const ox = Math.cos(b.dir || 0) * r * 0.2, oy = Math.sin(b.dir || 0) * r * 0.2;
+      circ(ox, oy, r * 0.5); fillStroke('#1E1E26', lw);
+      ctx.strokeStyle = '#3A3A48'; ctx.lineWidth = lw * 0.7; circ(ox, oy, r * 0.34); ctx.stroke();
+      eye(ox - r * 0.17, oy - r * 0.04, r * 0.14, look, lw * 0.5); eye(ox + r * 0.17, oy - r * 0.04, r * 0.14, look, lw * 0.5);
+    }
+  },
+  breadboard: {
+    label: 'Breadboard', job: 'no-solder circuit board', size: 24, travel: 17, weight: 1.8, upright: true,
+    names: [{ disp: 'Breadboard', job: 'no-solder circuit board' }, { disp: 'Mini breadboard', job: '170 holes, no soldering' }],
+    line: 'No-solder circuit board. Big, slow and steady.',
+    fact: 'Breadboard: each short row of 5 holes is connected underneath, and the long rails along the edges carry power. No soldering needed.',
+    quips: ['No solder needed!', 'Plug in anywhere.', 'Mind the rails.'],
+    move: MOVES.straight,
+    draw(b, r, lw, look) {
+      rrect(-r * 1.25, -r * 0.82, r * 2.5, r * 1.64, r * 0.12); fillStroke('#F4F2EC', lw);
+      ctx.lineWidth = lw * 0.7;
+      for (const [y, c] of [[-r * 0.7, '#D7263D'], [-r * 0.58, '#2E6BD9'], [r * 0.58, '#D7263D'], [r * 0.7, '#2E6BD9']]) { ctx.strokeStyle = c; line(-r * 1.1, y, r * 1.1, y); }
+      ctx.fillStyle = '#E2DED3'; ctx.fillRect(-r * 1.2, -r * 0.04, r * 2.4, r * 0.08);
+      ctx.fillStyle = '#6E6A60';
+      for (let i = 0; i < 11; i++) for (const y of [-r * 0.44, -r * 0.3, -r * 0.16, r * 0.16, r * 0.3, r * 0.44]) {
+        const x = -r * 1.0 + i * r * 0.2; if (y < 0 && Math.abs(x) < r * 0.45) continue;
+        ctx.fillRect(x - r * 0.035, y - r * 0.035, r * 0.07, r * 0.07);
+      }
+      eye(-r * 0.2, -r * 0.28, r * 0.16, look, lw * 0.5); eye(r * 0.2, -r * 0.28, r * 0.16, look, lw * 0.5);
+    }
+  },
+  dht11: {
+    label: 'DHT11', job: 'temperature and humidity', size: 20, travel: 14, weight: 1.8, upright: true, recall: true,
+    line: 'Temperature and humidity sensor. It only updates once a second, so it jumps.',
+    fact: 'DHT11: one sensor reads both temperature and humidity and sends them over a single data pin. It\'s slow, so read it at most once a second.',
+    quips: ['It\'s humid in here.', 'Reading… reading…', '27 degrees. Cosy.'],
+    init(b) { b.px = b.x; b.py = b.y; b.timer = 1; },
+    move(b, dt) {
+      const dx = CX - b.px, dy = CY - b.py, d = Math.hypot(dx, dy) || 1;
+      b.px += dx / d * b.sp * dt; b.py += dy / d * b.sp * dt;
+      b.timer -= dt; b.vx = 0; b.vy = 0; b.direct = true;
+      if (b.timer <= 0) {
+        b.timer = 1; b.x = b.px; b.y = b.py; b.blip = 0.25;
+        addP({ kind: 'ring', x: b.x, y: b.y, life: 0.35, size: 40 * S, color: 'rgba(143,247,255,.5)' });
+      }
+      b.blip = Math.max(0, (b.blip || 0) - dt);
+    },
+    draw(b, r, lw, look) {
+      pinRow(0, r * 1.05, 3, r * 0.3, r * 0.14, false);
+      rrect(-r * 0.72, -r * 0.98, r * 1.44, r * 1.92, r * 0.14); fillStroke('#4C9BE8', lw);
+      ctx.fillStyle = '#2B5D99';
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) ctx.fillRect(-r * 0.52 + i * r * 0.28, -r * 0.8 + j * r * 0.2, r * 0.18, r * 0.1);
+      if (b.blip) { ctx.fillStyle = `rgba(255,255,255,${b.blip * 2})`; rrect(-r * 0.72, -r * 0.98, r * 1.44, r * 1.92, r * 0.14); ctx.fill(); }
+      eye(-r * 0.24, r * 0.38, r * 0.17, look, lw * 0.5); eye(r * 0.24, r * 0.38, r * 0.17, look, lw * 0.5);
+    }
+  },
+  timer555: {
+    label: '555 timer', job: 'timer chip', size: 19, travel: 11, weight: 1.8, recall: true,
+    line: 'Timer chip. Scuttles on its eight legs, in bursts.',
+    fact: '555 timer: one of the most-used chips ever made. With two resistors and a capacitor it can blink an LED on its own, no code needed.',
+    quips: ['Tick, tock.', 'Astable mode!', 'Blink, blink, blink.'],
+    init(b) { b.st = 'stop'; b.timer = rand(0.1, 0.4); },
+    move: MOVES.dashstop,
+    draw(b, r, lw, look) {
+      const moving = b.st === 'dash', w = moving ? Math.sin((b.t || 0) * 30) * r * 0.12 : 0;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
+        const x = -r * 0.55 + i * r * 0.37, dx = (i % 2 ? w : -w) * s;
+        ctx.strokeStyle = C.ink; ctx.lineWidth = lw * 2.2; line(x, s * r * 0.5, x + dx, s * r * 0.85);
+        ctx.strokeStyle = LEAD; ctx.lineWidth = lw * 1.1; line(x, s * r * 0.5, x + dx, s * r * 0.85);
+      }
+      rrect(-r * 0.82, -r * 0.56, r * 1.64, r * 1.12, r * 0.1); fillStroke('#26242F', lw);
+      ctx.fillStyle = '#14131A'; ctx.beginPath(); ctx.arc(r * 0.82, 0, r * 0.16, Math.PI / 2, Math.PI * 1.5); ctx.fill();
+      ctx.fillStyle = '#B8C0CF'; ctx.font = font(700, r * 0.34); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('555', -r * 0.3, r * 0.02);
+      eye(r * 0.38, -r * 0.2, r * 0.15, look, lw * 0.5); eye(r * 0.38, r * 0.2, r * 0.15, look, lw * 0.5);
+    }
+  },
+  lcd: {
+    label: 'LCD', job: '16x2 character display', size: 22, travel: 15, weight: 1.8, upright: true, recall: true,
+    names: [{ disp: 'LCD', job: '16x2 character display' }, { disp: '16x2 LCD', job: '2 rows of 16 characters' }],
+    line: 'Character display. Shows a message as it comes.',
+    fact: 'LCD: a 16x2 screen shows 2 rows of 16 characters. The I2C module on the back cuts its wiring down to 4 pins: VCC, GND, SDA and SCL.',
+    quips: ['Hello, world!', 'Check my contrast.', 'Sixteen by two!'],
+    move: MOVES.straight,
+    draw(b, r, lw, look) {
+      rrect(-r * 1.4, -r * 0.78, r * 2.8, r * 1.56, r * 0.1); fillStroke('#2E8B57', lw);
+      ctx.fillStyle = C.night; for (const sx of [-1, 1]) for (const sy of [-1, 1]) { circ(sx * r * 1.25, sy * r * 0.63, r * 0.07); ctx.fill(); }
+      rrect(-r * 1.16, -r * 0.56, r * 2.32, r * 1.12, r * 0.06); fillStroke('#1F2A1F', lw * 0.6);
+      rrect(-r * 1.06, -r * 0.46, r * 2.12, r * 0.92, r * 0.04); ctx.fillStyle = '#9BE15D'; ctx.fill();
+      eye(-r * 0.72, -r * 0.18, r * 0.16, look, lw * 0.5, '#E9FFD0'); eye(-r * 0.36, -r * 0.18, r * 0.16, look, lw * 0.5, '#E9FFD0');
+      ctx.save(); rrect(-r * 1.06, -r * 0.46, r * 2.12, r * 0.92, r * 0.04); ctx.clip();
+      ctx.fillStyle = '#24401A'; ctx.font = font(700, r * 0.3); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('zzz', -r * 0.1, -r * 0.18);
+      const msg = 'HELLO POGOBOT   ', off = ((b.t || 0) * r * 0.9) % (r * 3.4);
+      ctx.fillText(msg + msg, -r * 1.0 - off, r * 0.22);
+      ctx.restore();
+    }
+  },
+  mpu6050: {
+    label: 'MPU6050', job: 'accelerometer and gyro', size: 19, travel: 13, weight: 1.8, upright: true, recall: true,
+    line: 'Accelerometer and gyro. Tumbles over and over as it comes.',
+    fact: 'MPU6050: a 3-axis accelerometer and a 3-axis gyroscope on one chip, read over I2C. Drones and self-balancing robots use it to sense tilt.',
+    quips: ['Whoa, dizzy!', 'Which way is up?', 'Measuring my spin.'],
+    move(b) { const { ux, uy } = toC(b); const m = 1 + 0.3 * Math.sin(b.t * 3 + b.phase); b.vx = ux * b.sp * m - uy * b.sp * 0.3 * Math.cos(b.t * 2); b.vy = uy * b.sp * m + ux * b.sp * 0.3 * Math.cos(b.t * 2); },
+    draw(b, r, lw, look) {
+      const rot = (b.t || 0) * 2.2; ctx.rotate(rot);
+      rrect(-r * 0.88, -r * 0.72, r * 1.76, r * 1.44, r * 0.1); fillStroke('#3557C9', lw);
+      pinRow(0, r * 0.56, 8, r * 0.2, r * 0.1, false);
+      ctx.fillStyle = C.night; circ(-r * 0.66, -r * 0.5, r * 0.1); ctx.fill(); circ(r * 0.66, -r * 0.5, r * 0.1); ctx.fill();
+      rrect(-r * 0.36, -r * 0.42, r * 0.72, r * 0.72, r * 0.05); fillStroke('#1E1E26', lw * 0.7);
+      eye(-r * 0.15, -r * 0.08, r * 0.13, look - rot, lw * 0.5); eye(r * 0.15, -r * 0.08, r * 0.13, look - rot, lw * 0.5);
+    }
+  },
+  hc05: {
+    label: 'HC-05', job: 'Bluetooth module', size: 19, travel: 12, weight: 1.8, upright: true, recall: true,
+    names: [{ disp: 'HC-05', job: 'Bluetooth module' }, { disp: 'Bluetooth module', job: 'HC-05, wireless serial' }],
+    line: 'Bluetooth module. Blinks while it pairs, then dashes in.',
+    fact: 'HC-05: a Bluetooth serial module. Wire it to the board\'s TX and RX pins, and a phone app can send text straight to your code.',
+    quips: ['Pairing…', 'Is the PIN 1234?', 'Connected!'],
+    init(b) { b.st = 'pair'; b.timer = rand(1.0, 1.6); },
+    move(b, dt) {
+      const { ux, uy } = toC(b); b.timer -= dt;
+      if (b.st === 'pair') { b.vx = ux * b.sp * 0.4; b.vy = uy * b.sp * 0.4; if (b.timer <= 0) { b.st = 'go'; b.timer = 0.5; } }
+      else { b.vx = ux * b.sp * 2.6; b.vy = uy * b.sp * 2.6; if (b.timer <= 0) { b.st = 'pair'; b.timer = rand(1.2, 1.8); } }
+    },
+    draw(b, r, lw, look) {
+      pinRow(0, r * 1.02, 6, r * 0.2, r * 0.11, false);
+      rrect(-r * 0.72, -r * 1.0, r * 1.44, r * 1.92, r * 0.1); fillStroke('#2C5FC4', lw);
+      rrect(-r * 0.58, -r * 0.88, r * 1.16, r * 1.2, r * 0.06); fillStroke('#3FA36A', lw * 0.7);
+      ctx.strokeStyle = '#E8C66A'; ctx.lineWidth = lw * 0.8; ctx.beginPath(); ctx.moveTo(-r * 0.45, -r * 0.62);
+      for (let i = 0; i < 6; i++) { const x = -r * 0.45 + i * r * 0.18; ctx.lineTo(x, i % 2 ? -r * 0.62 : -r * 0.78); ctx.lineTo(x + r * 0.09, i % 2 ? -r * 0.62 : -r * 0.78); }
+      ctx.stroke();
+      const on = b.st === 'go' || ((b.t || 0) * 6) % 1 < 0.5;
+      ctx.fillStyle = on ? '#FF4D5E' : '#6B2A33'; circ(r * 0.42, r * 0.58, r * 0.09); ctx.fill();
+      eye(-r * 0.2, -r * 0.18, r * 0.15, look, lw * 0.5); eye(r * 0.2, -r * 0.18, r * 0.15, look, lw * 0.5);
     }
   },
   esp32: {
@@ -1154,10 +1404,16 @@ function makeBug(type, opts = {}) {
   const b = { kind: 'bug', type, t: 0, phase: rand(0, TAU), typed: 0, dead: false, dying: 0, flash: 0, jolt: 0, st: '', timer: rand(0.2, 0.6), heading: 0, vx: 0, vy: 0, z: 0, face: 1, quip: null, baby: !!opts.baby, direct: false };
   b.col = T.cols ? pick(T.cols) : null;
   b.r = T.size * S * (b.baby ? 0.8 : 1);
-  const nm = nameFor(type, usedLetters());
+  const avoid = usedLetters();
+  // Recall: from wave 8, a part you've already sorted twice this run may show only its job,
+  // and then the answer is always its main name
+  const main = namesOf(T)[0];
+  b.recall = !b.baby && !!T.recall && G.wave >= 8 && (G.sortCounts[type] || 0) >= 2 && Math.random() < 0.35 && !avoid.has(typedOf(main.disp)[0]);
+  const nm = b.recall ? main : nameFor(type, avoid);
   b.disp = nm.disp; b.job = nm.job; b.text = typedOf(b.disp);
-  // Recall: from wave 8, a part you've already sorted twice this run may show only its job
-  b.recall = !b.baby && !!T.recall && G.wave >= 8 && (G.sortCounts[type] || 0) >= 2 && Math.random() < 0.35;
+  if (nm.col) b.col = nm.col;
+  if (nm.bands) b.bands = nm.bands;
+  if (nm.coin) b.coin = true;
   if (opts.x != null) { b.x = opts.x; b.y = opts.y; } else { const p = edgeSpawn(); b.x = p.x; b.y = p.y; }
   if (T.init) T.init(b);
   // Speed comes from this part's own distance, so it takes about the same time to reach PogoBot
@@ -1170,6 +1426,10 @@ function makeBug(type, opts = {}) {
 }
 function addBug(b) {
   G.bugs.push(b);
+  if (!b.baby && !BOSSES.includes(b.type)) {
+    G.recentTypes.push(b.type); if (G.recentTypes.length > 3) G.recentTypes.shift();
+    G.waveSpawned[b.type] = (G.waveSpawned[b.type] || 0) + 1;
+  }
   if (!b.baby) {
     if (Math.random() < 0.22) quip(b, pick(TYPES[b.type].quips), 1);
     if (b.type === 'buzzer') Sfx.buzz();
@@ -1181,18 +1441,22 @@ function lettersOnScreen() { let n = 0; for (const b of G.bugs) if (!b.dead) n +
 function pickType() {
   // Parts whose name starts with a letter another part on screen already starts with wait their turn,
   // so the first key you press always picks one part.
-  const used = usedLetters();
+  // A part that just came up is much less likely to come straight back.
+  const used = usedLetters(), recent = G.recentTypes || [];
   let total = 0; const opts = [];
   for (const k of ORDER) {
     const T = TYPES[k];
     if (UNLOCK[k] > G.wave || !(T.weight > 0)) continue;
-    if (T.label && used.has(typedOf(T.label)[0])) continue;
-    opts.push(k); total += T.weight;
+    if (!canSpawn(k, used)) continue;
+    const back = recent.length - 1 - recent.lastIndexOf(k);   // 0 = the last part that came
+    // and every time a part has already come this wave makes it less likely to come again
+    const w = T.weight * (recent.includes(k) ? [0.15, 0.45, 0.75][back] : 1) / (1 + 0.6 * (G.waveSpawned[k] || 0));
+    opts.push([k, w]); total += w;
   }
   if (!opts.length) return 'jumper';
   let r = Math.random() * total;
-  for (const k of opts) { r -= TYPES[k].weight; if (r <= 0) return k; }
-  return opts[opts.length - 1];
+  for (const [k, w] of opts) { r -= w; if (r <= 0) return k; }
+  return opts[opts.length - 1][0];
 }
 // A kit tool floats across the screen. Returns false if none can come right now.
 function spawnSpray(tool) {
@@ -1214,7 +1478,7 @@ function resetRun() {
     score: 0, combo: 0, maxCombo: 0, correct: 0, wrong: 0, bugsKilled: 0, wave: 0, snoozes: 3, playTime: 0, activeTime: 0, sprays: 0, wpmChars: 0, wpmTime: 0,
     bugs: [], spray: null, target: null, splats: [], freezeT: 0, doubleT: 0, revealT: 0, nextSprayT: 0, pogoInvuln: 0, shake: 0,
     banner: null, seen: new Set(), submitted: false, sortCounts: {}, waveSorted: {}, partsSeen: new Set(), factShown: new Set(), fact: null, facts: [],
-    boxBump: 0, boxCount: 0, lastKeyAt: 0
+    boxBump: 0, boxCount: 0, lastKeyAt: 0, recentTypes: [], waveSpawned: {}
   });
   G.parts = G.parts.filter(p => p.kind === 'z');
   P.mode = 'sleep'; P.capOff = false; P.bubble = null; P.jump = 0; P.jumpV = 0;
@@ -1260,7 +1524,7 @@ function beginWave() {
   G.budget = letterBudget(n) + (boss ? 15 : 0);          // the boss's line of text gets extra room
   G.spawnTimer = 0.4;
   G.bossPending = boss;
-  G.waveSorted = {};
+  G.waveSorted = {}; G.waveSpawned = {};
   if (n >= 2 && G.nextSprayT <= 0) G.nextSprayT = rand(8, 15);
 }
 function endWave() {
@@ -1416,7 +1680,7 @@ function hitPogo(b) {
     if (d >= 260 * S) continue;
     if (TYPES[o.type].unpushable) { if (Math.random() < 0.5) quip(o, 'One way only.', 1); continue; }
     if (o.type === 'bulb') o.L = Math.max(-10 * S, o.L - 150 * S);
-    else if (o.type === 'relay') { o.px += dx / d * 150 * S; o.py += dy / d * 150 * S; }
+    else if (o.type === 'relay' || o.type === 'dht11') { o.px += dx / d * 150 * S; o.py += dy / d * 150 * S; }
     else if (o.type === 'car') o.rad += 150 * S;
     else { if (o.type === 'button' && o.st === 'jump') { o.st = ''; o.timer = 0.6; o.z = 0; } o.kb = { vx: dx / d * 420 * S, vy: dy / d * 420 * S, t: 0.35 }; }
   }
@@ -1820,13 +2084,15 @@ function drawIntro() {
   const ty = Math.max(HUD_H + 40 * S, CY - 175 * S);
   ctx.strokeText(title, W / 2, ty); ctx.fillStyle = C.paper; ctx.fillText(title, W / 2, ty);
   const n = G.introCards.length;
-  let sub = n ? (n === 1 ? 'New part' : 'New parts') : '';
-  if (!n && G.wave === 8) sub = 'Recall waves: some parts now show only what they do';
-  if (sub) { ctx.font = font(600, 15 * TS); ctx.fillStyle = 'rgba(255,246,224,.85)'; ctx.fillText(sub, W / 2, ty + 24 * TS); }
+  const sub = n ? (n === 1 ? 'New part' : 'New parts') : '';
+  const note = G.wave === 8 ? 'From now on, some parts show only what they do' : '';
+  ctx.font = font(600, 15 * TS); ctx.fillStyle = 'rgba(255,246,224,.85)';
+  if (sub) ctx.fillText(sub, W / 2, ty + 24 * TS);
+  if (note) { ctx.fillStyle = C.amber; ctx.fillText(note, W / 2, ty + (sub ? 44 : 24) * TS); }
   if (n) {
     if (COMPACT) {
       const u = TS, cw = Math.min(W - 32, 380), ch = 84 * u, gap = 10, total = n * ch + (n - 1) * gap;
-      const x = W / 2 - cw / 2, y0 = Math.max(ty + 40 * TS, Math.min(H - total - 14, CY + 60 * S));
+      const x = W / 2 - cw / 2, y0 = Math.max(ty + (note ? 58 : 40) * TS, Math.min(H - total - 14, CY + 60 * S));
       G.introCards.forEach((k, i) => drawIntroCard(k, x, y0 + i * (ch + gap), cw, ch, u, true));
     } else {
       const u = S, cw = Math.min(330 * S, (W - 40 - (n - 1) * 16) / n), ch = 104 * S;
